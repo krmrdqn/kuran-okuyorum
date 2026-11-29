@@ -1,0 +1,232 @@
+
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f8f5ee">
+<title>Kur'an-ı Kerim</title>
+<style>
+:root{--bg:#f8f5ee;--card:#fff;--text:#26352e;--muted:#78847c;--green:#176b4b;--gold:#c49a48;--line:#e9e5da}
+body.dark{--bg:#151d19;--card:#202b25;--text:#f1f0e8;--muted:#aab5ad;--green:#75c6a0;--gold:#e3bd70;--line:#35433b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,sans-serif}
+header{background:var(--green);color:white;padding:25px 18px 22px;text-align:center}
+header h1{font-family:Georgia,serif;font-size:27px;margin:0 0 7px}
+header p{margin:0;font-size:13px;opacity:.85}
+.container{max-width:760px;margin:auto;padding:15px}
+.toolbar{display:flex;gap:9px;margin:14px 0}
+select,input,button{font:inherit;border-radius:12px;padding:12px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+select{flex:1;min-width:0}
+button{cursor:pointer}
+.action{background:var(--green);color:white;border:0}
+.search{width:100%;margin-bottom:13px}
+.info{display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--muted);font-size:13px;margin:14px 2px}
+.verse{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:19px;margin:12px 0;box-shadow:0 3px 12px #00000008}
+.versehead{display:flex;justify-content:space-between;align-items:center;color:var(--gold);font-size:13px;margin-bottom:15px}
+.arabic{font-family:"Times New Roman",serif;font-size:29px;line-height:2.05;text-align:right;direction:rtl;margin:12px 0 18px}
+.translation{font-size:15px;line-height:1.8;color:var(--text)}
+.star{background:transparent;border:0;color:var(--gold);font-size:21px;padding:3px}
+.nav{display:flex;gap:10px;margin:20px 0}
+.nav button{flex:1}
+.empty{text-align:center;color:var(--muted);padding:35px 10px}
+footer{text-align:center;padding:25px;color:var(--muted);font-size:12px}
+.small{font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+<h1>☪ Kur'an-ı Kerim</h1>
+<p>Oku • Anla • Hatırla</p>
+</header>
+
+<main class="container">
+<div class="toolbar">
+<select id="surahSelect"><option>Sureler yükleniyor...</option></select>
+<button class="action" id="themeBtn">☾</button>
+</div>
+
+<input class="search" id="search" placeholder="Ayetlerde kelime ara...">
+
+<div class="toolbar">
+<select id="mealSelect">
+<option value="tr.diyanet">Diyanet meali</option>
+<option value="tr.yazir">Elmalılı Hamdi Yazır</option>
+<option value="tr.ates">Süleyman Ateş meali</option>
+</select>
+<button id="favBtn">★ Favoriler</button>
+</div>
+
+<div class="info">
+<span id="surahInfo">Sure bilgileri yükleniyor...</span>
+<span id="count"></span>
+</div>
+
+<div id="verses"><div class="empty">Kur'an-ı Kerim yükleniyor...</div></div>
+
+<div class="nav">
+<button id="prevBtn">← Önceki sure</button>
+<button id="nextBtn" class="action">Sonraki sure →</button>
+</div>
+<p class="small" id="status"></p>
+</main>
+
+<footer>Kur'an-ı Kerim • Meal ve ayet verileri internet üzerinden alınır.</footer>
+
+<script>
+const API="https://api.alquran.cloud/v1";
+let surahs=[];
+let current=1;
+let verses=[];
+let favorites=JSON.parse(localStorage.getItem("quran_favorites")||"[]");
+let onlyFavorites=false;
+
+const $=id=>document.getElementById(id);
+
+async function loadSurahs(){
+ try{
+  const r=await fetch(API+"/surah");
+  const j=await r.json();
+  if(j.code!==200)throw Error();
+  surahs=j.data;
+  $("surahSelect").innerHTML=surahs.map(s=>
+   `<option value="${s.number}">${s.number}. ${s.name} (${s.englishName})</option>`
+  ).join("");
+  await loadSurah(1);
+ }catch(e){
+  $("verses").innerHTML='<div class="empty">Sureler yüklenemedi. İnternet bağlantını kontrol edip sayfayı yenile.</div>';
+ }
+}
+
+async function loadSurah(n){
+ current=Number(n);
+ onlyFavorites=false;
+ $("surahSelect").value=current;
+ $("favBtn").textContent="★ Favoriler";
+ $("verses").innerHTML='<div class="empty">Ayetler yükleniyor...</div>';
+ $("status").textContent="";
+
+ const edition=$("mealSelect").value;
+ try{
+  const r=await fetch(`${API}/surah/${current}/editions/quran-uthmani,${edition}`);
+  const j=await r.json();
+  if(j.code!==200 || !j.data || j.data.length<2)throw Error();
+  const arabic=j.data[0].ayahs;
+  const turkish=j.data[1].ayahs;
+  verses=arabic.map((a,i)=>({
+   number:a.numberInSurah,
+   arabic:a.text,
+   translation:turkish[i]?.text||"Meal bulunamadı",
+   key:current+":"+a.numberInSurah
+  }));
+  const s=surahs[current-1];
+  $("surahInfo").textContent=`${s.name} • ${s.englishName} • ${s.numberOfAyahs} ayet`;
+  renderVerses();
+  window.scrollTo({top:0,behavior:"smooth"});
+ }catch(e){
+  $("verses").innerHTML='<div class="empty">Ayetler yüklenemedi. İnternet bağlantını kontrol et veya başka bir meal seç.</div>';
+ }
+}
+
+function renderVerses(){
+ const q=$("search").value.trim().toLocaleLowerCase("tr");
+ let list=verses.filter(v=>
+  (!q || v.translation.toLocaleLowerCase("tr").includes(q) || v.arabic.includes(q)) &&
+  (!onlyFavorites || favorites.includes(v.key))
+ );
+ $("count").textContent=list.length+" ayet";
+ if(!list.length){
+  $("verses").innerHTML='<div class="empty">Gösterilecek ayet bulunamadı.</div>';
+  return;
+ }
+ $("verses").innerHTML=list.map(v=>`
+ <article class="verse">
+  <div class="versehead">
+   <span>${current}. sure • ${v.number}. ayet</span>
+   <button class="star" onclick="toggleFavorite('${v.key}')">${favorites.includes(v.key)?"★":"☆"}</button>
+  </div>
+  <div class="arabic" lang="ar">${escapeHTML(v.arabic)}</div>
+  <div class="translation">${escapeHTML(v.translation)}</div>
+ </article>`).join("");
+}
+
+function escapeHTML(s){
+ return String(s).replace(/[&<>"']/g,c=>({
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
+}
+
+function toggleFavorite(key){
+ favorites=favorites.includes(key)?favorites.filter(x=>x!==key):[...favorites,key];
+ localStorage.setItem("quran_favorites",JSON.stringify(favorites));
+ renderVerses();
+}
+
+$("surahSelect").addEventListener("change",e=>loadSurah(e.target.value));
+$("mealSelect").addEventListener("change",()=>loadSurah(current));
+$("search").addEventListener("input",renderVerses);
+
+$("favBtn").addEventListener("click",()=>{
+ onlyFavorites=!onlyFavorites;
+ $("favBtn").textContent=onlyFavorites?"Tüm ayetler":"★ Favoriler";
+ if(onlyFavorites){
+  $("verses").innerHTML="";
+  $("surahInfo").textContent="Favori ayetlerin";
+  renderAllFavorites();
+ }else{
+  $("surahInfo").textContent=surahs[current-1]?.name||"";
+  renderVerses();
+ }
+});
+
+async function renderAllFavorites(){
+ if(!onlyFavorites)return;
+ const keys=favorites.slice();
+ if(!keys.length){
+  $("verses").innerHTML='<div class="empty">Henüz favori ayetin yok.</div>';
+  $("count").textContent="0 ayet";
+  return;
+ }
+ $("verses").innerHTML='<div class="empty">Favoriler yükleniyor...</div>';
+ const grouped={};
+ keys.forEach(k=>{
+  const [s,a]=k.split(":").map(Number);
+  (grouped[s]??=[]).push(a);
+ });
+ let html="";
+ for(const s of Object.keys(grouped)){
+  try{
+   const edition=$("mealSelect").value;
+   const r=await fetch(`${API}/surah/${s}/editions/quran-uthmani,${edition}`);
+   const j=await r.json();
+   const ar=j.data[0].ayahs, tr=j.data[1].ayahs;
+   for(const n of grouped[s]){
+    const a=ar[n-1],t=tr[n-1];
+    if(!a||!t)continue;
+    const key=s+":"+n;
+    html+=`<article class="verse">
+    <div class="versehead"><span>${surahs[s-1].name} • ${n}. ayet</span>
+    <button class="star" onclick="toggleFavorite('${key}')">★</button></div>
+    <div class="arabic">${escapeHTML(a.text)}</div>
+    <div class="translation">${escapeHTML(t.text)}</div>
+    </article>`;
+   }
+  }catch(e){}
+ }
+ $("verses").innerHTML=html||'<div class="empty">Favoriler yüklenemedi.</div>';
+ $("count").textContent=keys.length+" favori";
+}
+
+$("prevBtn").addEventListener("click",()=>loadSurah(Math.max(1,current-1)));
+$("nextBtn").addEventListener("click",()=>loadSurah(Math.min(114,current+1)));
+
+$("themeBtn").addEventListener("click",()=>{
+ document.body.classList.toggle("dark");
+ localStorage.setItem("quran_dark",document.body.classList.contains("dark")?"1":"0");
+});
+if(localStorage.getItem("quran_dark")==="1")document.body.classList.add("dark");
+
+loadSurahs();
+</script>
+</body>
+</html>
